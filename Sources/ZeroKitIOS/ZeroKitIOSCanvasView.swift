@@ -54,6 +54,8 @@ public protocol ZeroKitIOSPageController: AnyObject {
     func handleHover(id: String?, pointerPt: CGPoint?)
     func handleKeyDown(_ event: KeyEvent) -> Bool
     func handleAccessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool
+    /// VoiceOver moved to the region. Scroll it into view when it was registered outside the visible area.
+    func handleAccessibilityFocus(id: String)
     func handleAccessibilityIncrement(id: String)
     func handleAccessibilityDecrement(id: String)
     func accessibilityCustomActions(for actionID: String) -> [(name: String, handler: () -> Bool)]
@@ -79,6 +81,7 @@ public extension ZeroKitIOSPageController {
     func handleHover(id: String?, pointerPt: CGPoint?) {}
     func handleKeyDown(_ event: KeyEvent) -> Bool { false }
     func handleAccessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool { false }
+    func handleAccessibilityFocus(id: String) {}
     func handleAccessibilityIncrement(id: String) {}
     func handleAccessibilityDecrement(id: String) {}
     func accessibilityCustomActions(for actionID: String) -> [(name: String, handler: () -> Bool)] { [] }
@@ -1074,6 +1077,12 @@ public final class ZeroKitIOSCanvasView: UIView, UIGestureRecognizerDelegate, UI
                     ctrl.handleTap(id: live.actionID, pointPt: CGPoint(x: vis.midX, y: vis.midY))
                     host?.requestRender(immediateWake: true)
                     return true
+                }
+
+                override func accessibilityElementDidBecomeFocused() {
+                    super.accessibilityElementDidBecomeFocused()
+                    guard let (ctrl, live, _) = liveRegion() else { return }
+                    ctrl.handleAccessibilityFocus(id: live.actionID)
                 }
 
                 override func accessibilityIncrement() {

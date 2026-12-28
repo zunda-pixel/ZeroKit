@@ -1089,6 +1089,7 @@ fragment float4 cardSurfaceFragment(
     float2 mediaCardUV = clamp(in.cardUV, 0.0, 1.0);
     float2 uv = mix(in.uvRect.xy, in.uvRect.zw, mediaCardUV);
     float3 baseRGB = in.tintColor.rgb;
+    float mediaAlpha = 1.0;
 
     if (shimmerActive > 0.5 && mediaFade < 0.99) {
         float diag = (in.cardUV.x * 0.72 + in.cardUV.y * 0.28) - fract(time * 0.55) * 2.2 + 0.6;
@@ -1101,8 +1102,14 @@ fragment float4 cardSurfaceFragment(
         float grad = smoothstep(0.0, 1.0, mediaCardUV.y);
         baseRGB = saturate(mix(in.tintColor.rgb * 1.15, in.tintColor.rgb * 0.78, grad));
     } else if (mediaMode > 0.5) {
-        float3 texRGB = zkSanitize4(rgbaTex.sample(s, uv)).rgb;
-        baseRGB = mix(baseRGB, texRGB, mediaFade);
+        float4 tex = zkSanitize4(rgbaTex.sample(s, uv));
+        if (mediaMode < 1.5) {
+            // Uploaded textures are premultiplied, so transparent texels show the tint (or the surface behind the card).
+            mediaAlpha = saturate(tex.a + in.tintColor.a * (1.0 - tex.a));
+            float3 premultiplied = tex.rgb + in.tintColor.rgb * in.tintColor.a * (1.0 - tex.a);
+            tex.rgb = (mediaAlpha > 0.004) ? saturate(premultiplied / mediaAlpha) : float3(0.0);
+        }
+        baseRGB = mix(baseRGB, tex.rgb, mediaFade);
     }
 
     if (mediaMode > 1.5 && mediaMode < 2.5 && videoFade > 0.005) {
@@ -1169,7 +1176,7 @@ fragment float4 cardSurfaceFragment(
     }
 
     float surfaceAlpha = (mediaMode > 0.5 && mediaMode < 2.5)
-        ? mix(saturate(in.tintColor.a), 1.0, saturate(mediaFade))
+        ? mix(saturate(in.tintColor.a), mediaAlpha, saturate(mediaFade))
         : saturate(in.tintColor.a);
     float finalAlpha = opacity * surfaceAlpha * (1.0 - dimAmount * 0.6);
     float4 cardCol = float4(baseRGB, cardMask * finalAlpha);
