@@ -3,7 +3,6 @@ import CoreGraphics
 import Foundation
 import Metal
 import QuartzCore
-import SwiftUI
 import UIKit
 import ZeroKitCore
 
@@ -55,6 +54,8 @@ public protocol ZeroKitIOSPageController: AnyObject {
     func handleHover(id: String?, pointerPt: CGPoint?)
     func handleKeyDown(_ event: KeyEvent) -> Bool
     func handleAccessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool
+    /// VoiceOver moved to the region. Scroll it into view when it was registered outside the visible area.
+    func handleAccessibilityFocus(id: String)
     func handleAccessibilityIncrement(id: String)
     func handleAccessibilityDecrement(id: String)
     func accessibilityCustomActions(for actionID: String) -> [(name: String, handler: () -> Bool)]
@@ -80,6 +81,7 @@ public extension ZeroKitIOSPageController {
     func handleHover(id: String?, pointerPt: CGPoint?) {}
     func handleKeyDown(_ event: KeyEvent) -> Bool { false }
     func handleAccessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool { false }
+    func handleAccessibilityFocus(id: String) {}
     func handleAccessibilityIncrement(id: String) {}
     func handleAccessibilityDecrement(id: String) {}
     func accessibilityCustomActions(for actionID: String) -> [(name: String, handler: () -> Bool)] { [] }
@@ -460,7 +462,6 @@ public final class ZeroKitIOSCanvasView: UIView, UIGestureRecognizerDelegate, UI
         isOpaque = true
         isMultipleTouchEnabled = true
         backgroundColor = .clear
-        isAccessibilityElement = false
 
         metalLayer.device = dev
         applyColorFormatConfiguration()
@@ -1022,6 +1023,13 @@ public final class ZeroKitIOSCanvasView: UIView, UIGestureRecognizerDelegate, UI
         return handled
     }
 
+    /// UIKit reports every `UITextInput` view as one text element even after `isAccessibilityElement = false`,
+    /// which hides the projected `accessibilityElements` from VoiceOver, so the getter must always answer `false`.
+    public override var isAccessibilityElement: Bool {
+        get { false }
+        set {}
+    }
+
     public override var accessibilityElements: [Any]? {
         get {
             guard let scene = lastScene else { return [] }
@@ -1069,6 +1077,12 @@ public final class ZeroKitIOSCanvasView: UIView, UIGestureRecognizerDelegate, UI
                     ctrl.handleTap(id: live.actionID, pointPt: CGPoint(x: vis.midX, y: vis.midY))
                     host?.requestRender(immediateWake: true)
                     return true
+                }
+
+                override func accessibilityElementDidBecomeFocused() {
+                    super.accessibilityElementDidBecomeFocused()
+                    guard let (ctrl, live, _) = liveRegion() else { return }
+                    ctrl.handleAccessibilityFocus(id: live.actionID)
                 }
 
                 override func accessibilityIncrement() {
@@ -1246,46 +1260,6 @@ public final class ZeroKitIOSCanvasView: UIView, UIGestureRecognizerDelegate, UI
         lastVirtualizedAXAnnouncementText = message
         UIAccessibility.post(notification: .announcement, argument: message)
         return message
-    }
-}
-
-/// Drop-in SwiftUI bridge for embedding a `ZeroKitIOSCanvasView` selectively inside an existing iOS app.
-public struct ZeroKitIOSCanvasRepresentable: UIViewRepresentable {
-    public let controller: ZeroKitIOSPageController
-    public var isLightMode: Bool?
-
-    public init(controller: ZeroKitIOSPageController, isLightMode: Bool? = nil) {
-        self.controller = controller
-        self.isLightMode = isLightMode
-    }
-
-    public func makeUIView(context: Context) -> UIView {
-        do {
-            let view = try ZeroKitIOSCanvasView(frame: .zero)
-            view.controller = controller
-            if let light = isLightMode {
-                view.followSystemAppearance = false
-                view.isLightMode = light
-            }
-            return view
-        } catch {
-            let label = UILabel()
-            label.text = "Metal GPU unavailable: \(error.localizedDescription)"
-            label.textAlignment = .center
-            label.numberOfLines = 0
-            label.textColor = .secondaryLabel
-            return label
-        }
-    }
-
-    public func updateUIView(_ uiView: UIView, context: Context) {
-        guard let canvas = uiView as? ZeroKitIOSCanvasView else { return }
-        canvas.controller = controller
-        if let light = isLightMode {
-            canvas.followSystemAppearance = false
-            canvas.isLightMode = light
-        }
-        canvas.requestRender()
     }
 }
 #endif

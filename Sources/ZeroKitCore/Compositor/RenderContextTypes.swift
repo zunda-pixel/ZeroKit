@@ -426,6 +426,28 @@ public struct BackdropUniformsGPU {
     public init() {}
 }
 
+/// Corners of a card that receive `radiusPt`; the others stay square. Lets adjoining tiles share one rounded outline.
+/// Ignored by procedural cards (`proceduralSeed`).
+public struct CardCorners: OptionSet, Sendable {
+    public let rawValue: Int
+
+    public init(rawValue: Int) {
+        self.rawValue = rawValue
+    }
+
+    public static let topLeft = CardCorners(rawValue: 1 << 0)
+    public static let topRight = CardCorners(rawValue: 1 << 1)
+    public static let bottomLeft = CardCorners(rawValue: 1 << 2)
+    public static let bottomRight = CardCorners(rawValue: 1 << 3)
+    public static let top: CardCorners = [.topLeft, .topRight]
+    public static let bottom: CardCorners = [.bottomLeft, .bottomRight]
+    public static let all: CardCorners = [.top, .bottom]
+
+    var squareMask: Float {
+        Float(CardCorners.all.subtracting(self).rawValue)
+    }
+}
+
 public struct CardInstanceGPU {
     public var rect: SIMD4<Float>
     public var clipRect: SIMD4<Float>

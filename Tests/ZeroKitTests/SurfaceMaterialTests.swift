@@ -12,6 +12,78 @@ import simd
 @MainActor
 final class SurfaceMaterialTests: XCTestCase {
 
+    func testTransparentTexelsShowSurfaceBehindCard() throws {
+        CompositorSharedResources.registerShaderOverride(nil)
+        final class Page: ZeroKitPageController {
+            var texture: MTLTexture?
+            func step(dt: Float, viewportPt: CGSize, now: CFTimeInterval) -> Bool { false }
+            func handleAction(id: String, pointPt: CGPoint, modifiers: KeyModifiers, clickCount: Int) {}
+            func buildScene(
+                ctx: RenderContext, viewportPt: CGSize, scale: Float, isLightMode: Bool,
+                hoveredID: String?, focusedID: String?, pointerPt: CGPoint?
+            ) {
+                ctx.skipDefaultBackdrop = true
+                ctx.clearColor = SIMD4<Float>(1, 1, 1, 1)
+                ctx.addCard(
+                    CGRect(x: 0, y: 0, width: 100, height: 100), radiusPt: 0,
+                    border: .zero, borderWidthPt: 0, tint: .zero, shadowStrength: 0, rgbaTexture: texture, skipMediaFade: true
+                )
+            }
+        }
+        let page = Page()
+        let harness = try ZeroKitTestHarness(controller: page, viewportPt: CGSize(width: 100, height: 100), scale: 2)
+        let bitmap = try XCTUnwrap(CGContext(
+            data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+            space: XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        bitmap.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
+        bitmap.fill(CGRect(x: 0, y: 0, width: 50, height: 100))
+        let image = try XCTUnwrap(bitmap.makeImage())
+        page.texture = harness.canvasView.compositor.resources.sharedTexturePool().uploadCGImage(image, forKey: "half", generateMipmaps: false)
+        XCTAssertNotNil(page.texture)
+        let rendered = try harness.renderFrame().image
+        let opaque = try XCTUnwrap(ZeroKitPixelOracle.samplePixel(in: rendered, x: 40, y: 100))
+        let transparent = try XCTUnwrap(ZeroKitPixelOracle.samplePixel(in: rendered, x: 160, y: 100))
+        XCTAssertGreaterThan(opaque.z, 0.9)
+        XCTAssertLessThan(opaque.x, 0.1)
+        XCTAssertGreaterThan(transparent.x, 0.95)
+    }
+
+    func testCardRoundsOnlyRequestedCorners() throws {
+        CompositorSharedResources.registerShaderOverride(nil)
+        final class Page: ZeroKitPageController {
+            var corners: CardCorners = .all
+            func step(dt: Float, viewportPt: CGSize, now: CFTimeInterval) -> Bool { false }
+            func handleAction(id: String, pointPt: CGPoint, modifiers: KeyModifiers, clickCount: Int) {}
+            func buildScene(
+                ctx: RenderContext, viewportPt: CGSize, scale: Float, isLightMode: Bool,
+                hoveredID: String?, focusedID: String?, pointerPt: CGPoint?
+            ) {
+                ctx.skipDefaultBackdrop = true
+                ctx.clearColor = SIMD4<Float>(0, 0, 0, 1)
+                ctx.addCard(
+                    CGRect(x: 0, y: 0, width: 100, height: 100), radiusPt: 30, roundedCorners: corners,
+                    border: .zero, borderWidthPt: 0, tint: SIMD4<Float>(1, 1, 1, 1), shadowStrength: 0
+                )
+            }
+        }
+        let page = Page()
+        let harness = try ZeroKitTestHarness(controller: page, viewportPt: CGSize(width: 100, height: 100), scale: 2)
+        let points: [(CardCorners, Int, Int)] = [(.topLeft, 3, 3), (.topRight, 196, 3), (.bottomLeft, 3, 196), (.bottomRight, 196, 196)]
+        for corners in [CardCorners.all, .top, .bottomRight, []] {
+            page.corners = corners
+            let image = try harness.renderFrame().image
+            for (corner, x, y) in points {
+                let pixel = try XCTUnwrap(ZeroKitPixelOracle.samplePixel(in: image, x: x, y: y))
+                if corners.contains(corner) {
+                    XCTAssertLessThan(pixel.x, 0.05, "corner \(corner.rawValue) of \(corners.rawValue) must be rounded")
+                } else {
+                    XCTAssertGreaterThan(pixel.x, 0.95, "corner \(corner.rawValue) of \(corners.rawValue) must stay square")
+                }
+            }
+        }
+    }
+
     // MARK: - 1. Value Model, Presets, Blend Modes & 120 Hz Lerp
 
     func testSurfaceMaterialPresetsBlendModesAndLerp() {
