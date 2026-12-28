@@ -2310,6 +2310,7 @@ public final class RenderContext {
     public func addCard(
         _ rectPt: CGRect,
         radiusPt: Float = 14,
+        roundedCorners: CardCorners = .all,
         border: SIMD4<Float> = SIMD4<Float>(1, 1, 1, 0.14),
         borderWidthPt: Float = 0.75,
         tint: SIMD4<Float> = SIMD4<Float>(0.12, 0.13, 0.17, 1.0),
@@ -2392,7 +2393,7 @@ public final class RenderContext {
             tintColor: tint,
             params0: SIMD4<Float>(effRadius * scale, cardBorder.borderWidthPt * scale, hoverAmount, effOpacity),
             params1: SIMD4<Float>(tiltNorm.x, tiltNorm.y, liftScale, shadowStrength),
-            params2: SIMD4<Float>(mediaMode, resolvedMediaFade, proceduralSeed ?? 0, backdrop.time),
+            params2: SIMD4<Float>(mediaMode, resolvedMediaFade, mediaMode == 3.0 ? (proceduralSeed ?? 0) : roundedCorners.squareMask, backdrop.time),
             params3: SIMD4<Float>(captionBlurHeightPt * scale, scrimStrength, 0.0, scale),
             params4: SIMD4<Float>(videoFrame != nil ? 1.0 : 0.0, selectionRingWidthPt * scale, 0.0, maxTiltRad)
         )

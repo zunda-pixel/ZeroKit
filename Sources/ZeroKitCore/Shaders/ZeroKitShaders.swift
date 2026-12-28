@@ -992,6 +992,12 @@ vertex CardVertexOut cardSurfaceVertex(
     return out;
 }
 
+// `squareMask` bits select the corners drawn without rounding (1 = top-left, 2 = top-right, 4 = bottom-left, 8 = bottom-right).
+inline float cardCornerRadius(float2 p, float radius, float squareMask) {
+    uint corner = (p.y < 0.0 ? 0u : 2u) + (p.x < 0.0 ? 0u : 1u);
+    return ((uint(squareMask + 0.5) >> corner) & 1u) != 0u ? 0.0 : radius;
+}
+
 fragment float4 cardSurfaceFragment(
     CardVertexOut in [[stage_in]],
     texture2d<float> rgbaTex [[texture(0)]],
@@ -1040,6 +1046,10 @@ fragment float4 cardSurfaceFragment(
     }
     float dimAmount = in.params4.z;
 
+    // `params2.z` is the procedural seed for mode 3 and the square-corner mask for every other mode.
+    if (mediaMode < 2.5) {
+        radius = cardCornerRadius(in.localPx, radius, in.params2.z);
+    }
     float d = sdRoundedRect(in.localPx, in.cardHalfPx, radius);
     float aa = max(fwidth(d), 0.75);
 

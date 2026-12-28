@@ -12,6 +12,40 @@ import simd
 @MainActor
 final class SurfaceMaterialTests: XCTestCase {
 
+    func testCardRoundsOnlyRequestedCorners() throws {
+        final class Page: ZeroKitPageController {
+            var corners: CardCorners = .all
+            func step(dt: Float, viewportPt: CGSize, now: CFTimeInterval) -> Bool { false }
+            func handleAction(id: String, pointPt: CGPoint, modifiers: KeyModifiers, clickCount: Int) {}
+            func buildScene(
+                ctx: RenderContext, viewportPt: CGSize, scale: Float, isLightMode: Bool,
+                hoveredID: String?, focusedID: String?, pointerPt: CGPoint?
+            ) {
+                ctx.skipDefaultBackdrop = true
+                ctx.clearColor = SIMD4<Float>(0, 0, 0, 1)
+                ctx.addCard(
+                    CGRect(x: 0, y: 0, width: 100, height: 100), radiusPt: 30, roundedCorners: corners,
+                    border: .zero, borderWidthPt: 0, tint: SIMD4<Float>(1, 1, 1, 1), shadowStrength: 0
+                )
+            }
+        }
+        let page = Page()
+        let harness = try ZeroKitTestHarness(controller: page, viewportPt: CGSize(width: 100, height: 100), scale: 2)
+        let points: [(CardCorners, Int, Int)] = [(.topLeft, 3, 3), (.topRight, 196, 3), (.bottomLeft, 3, 196), (.bottomRight, 196, 196)]
+        for corners in [CardCorners.all, .top, .bottomRight, []] {
+            page.corners = corners
+            let image = try harness.renderFrame().image
+            for (corner, x, y) in points {
+                let pixel = try XCTUnwrap(ZeroKitPixelOracle.samplePixel(in: image, x: x, y: y))
+                if corners.contains(corner) {
+                    XCTAssertLessThan(pixel.x, 0.05, "corner \(corner.rawValue) of \(corners.rawValue) must be rounded")
+                } else {
+                    XCTAssertGreaterThan(pixel.x, 0.95, "corner \(corner.rawValue) of \(corners.rawValue) must stay square")
+                }
+            }
+        }
+    }
+
     // MARK: - 1. Value Model, Presets, Blend Modes & 120 Hz Lerp
 
     func testSurfaceMaterialPresetsBlendModesAndLerp() {

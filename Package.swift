@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "ZeroKitCore", targets: ["ZeroKitCore"]),
         .library(name: "ZeroKitMac", targets: ["ZeroKitMac"]),
         .library(name: "ZeroKitIOS", targets: ["ZeroKitIOS"]),
+        .library(name: "ZeroKitIOSSwiftUI", targets: ["ZeroKitIOSSwiftUI"]),
         .library(name: "ZeroKitRecipes", targets: ["ZeroKitRecipes"]),
         .library(name: "ZeroKitTestKit", targets: ["ZeroKitTestKit"]),
         .library(name: "ZeroKitShowcaseKit", targets: ["ZeroKitShowcaseKit"]),
@@ -53,7 +54,14 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("UIKit", .when(platforms: [.iOS])),
                 .linkedFramework("Metal"),
-                .linkedFramework("QuartzCore"),
+                .linkedFramework("QuartzCore")
+            ]
+        ),
+        .target(
+            name: "ZeroKitIOSSwiftUI",
+            dependencies: ["ZeroKitIOS"],
+            path: "Sources/ZeroKitIOSSwiftUI",
+            linkerSettings: [
                 .linkedFramework("SwiftUI", .when(platforms: [.iOS]))
             ]
         ),
