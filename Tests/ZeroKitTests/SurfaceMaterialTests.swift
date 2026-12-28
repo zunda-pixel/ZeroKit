@@ -12,6 +12,42 @@ import simd
 @MainActor
 final class SurfaceMaterialTests: XCTestCase {
 
+    /// A dark disc on a transparent square, clipped to a circle, must not leave specks on the clipping edge.
+    @MainActor
+    func testRoundedCardKeepsTransparentImageEdgesClean() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal GPU available") }
+        let compositor = try Compositor(device: device)
+        for length in [128, 400, 1024] {
+            let bitmap = try XCTUnwrap(CGContext(
+                data: nil, width: length, height: length, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.displayP3)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            bitmap.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+            bitmap.fillEllipse(in: CGRect(x: 0, y: 0, width: length, height: length).insetBy(dx: CGFloat(length) / 14, dy: CGFloat(length) / 14))
+            let texture = try XCTUnwrap(compositor.resources.sharedTexturePool().uploadCGImage(try XCTUnwrap(bitmap.makeImage()), forKey: "disc-\(UUID())"))
+            for offset in [8.0, 8.5, 9.0] {
+                let context = RenderContext(atlas: compositor.atlas)
+                compositor.atlas.beginFrame()
+                context.beginFrame(viewportPt: CGSize(width: 64, height: 64), scale: 2, isLightMode: true)
+                context.skipDefaultBackdrop = true
+                context.clearColor = SIMD4(1, 1, 1, 1)
+                context.addCard(
+                    CGRect(x: offset, y: offset, width: 44, height: 44), radiusPt: 22, border: .zero, borderWidthPt: 0, tint: .zero,
+                    shadowStrength: 0, rgbaTexture: texture, skipMediaFade: true
+                )
+                let image = try compositor.encodeOffscreen(scene: context.finishScene()).image
+                let center = (offset + 22) * 2
+                var darkest: Float = 1
+                for y in 0..<128 {
+                    for x in 0..<128 where hypot(Double(x) + 0.5 - center, Double(y) + 0.5 - center) > 40 {
+                        darkest = min(darkest, try XCTUnwrap(PixelOracle.samplePixel(in: image, x: x, y: y)).x)
+                    }
+                }
+                XCTAssertGreaterThan(darkest, 0.95, "speck around a \(length)px image at \(offset)pt")
+            }
+        }
+    }
+
     func testTransparentTexelsShowSurfaceBehindCard() throws {
         CompositorSharedResources.registerShaderOverride(nil)
         final class Page: ZeroKitPageController {
@@ -831,4 +867,5 @@ private final class MaterialStudioTestHost: ZeroKitPageController {
     func handleKeyDown(_ event: KeyEvent) -> Bool {
         studio.handleKeyDown(event, focusedID: "mat_blur")
     }
+
 }

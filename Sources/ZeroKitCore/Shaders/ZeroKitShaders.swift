@@ -1052,6 +1052,10 @@ fragment float4 cardSurfaceFragment(
     }
     float d = sdRoundedRect(in.localPx, in.cardHalfPx, radius);
     float aa = max(fwidth(d), 0.75);
+    // Taken before the early returns below: implicit derivatives are undefined next to pixels that already returned,
+    // which picked a coarse mip along rounded corners and drew specks around transparent images.
+    float2 mediaUV = mix(in.uvRect.xy, in.uvRect.zw, clamp(in.cardUV, 0.0, 1.0));
+    gradient2d mediaGradient(dfdx(mediaUV), dfdy(mediaUV));
 
     // 1. Dual-layer physical Gaussian drop shadow (tight contact + wide ambient) with 2-tap TPDF dither
     float4 outColor = float4(0.0);
@@ -1087,7 +1091,7 @@ fragment float4 cardSurfaceFragment(
 
     // 2. Sample media: solid/shimmer, RGBA texture, zero-copy YCbCr 420v video, or procedural art
     float2 mediaCardUV = clamp(in.cardUV, 0.0, 1.0);
-    float2 uv = mix(in.uvRect.xy, in.uvRect.zw, mediaCardUV);
+    float2 uv = mediaUV;
     float3 baseRGB = in.tintColor.rgb;
     float mediaAlpha = 1.0;
 
@@ -1102,7 +1106,7 @@ fragment float4 cardSurfaceFragment(
         float grad = smoothstep(0.0, 1.0, mediaCardUV.y);
         baseRGB = saturate(mix(in.tintColor.rgb * 1.15, in.tintColor.rgb * 0.78, grad));
     } else if (mediaMode > 0.5) {
-        float4 tex = zkSanitize4(rgbaTex.sample(s, uv));
+        float4 tex = zkSanitize4(rgbaTex.sample(s, uv, mediaGradient));
         if (mediaMode < 1.5) {
             // Uploaded textures are premultiplied, so transparent texels show the tint (or the surface behind the card).
             mediaAlpha = saturate(tex.a + in.tintColor.a * (1.0 - tex.a));
