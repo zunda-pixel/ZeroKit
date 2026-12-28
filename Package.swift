@@ -10,6 +10,7 @@ let package = Package(
     products: [
         .library(name: "ZeroKitCore", targets: ["ZeroKitCore"]),
         .library(name: "ZeroKitMac", targets: ["ZeroKitMac"]),
+        .library(name: "ZeroKitMacSurface", targets: ["ZeroKitMacSurface"]),
         .library(name: "ZeroKitIOS", targets: ["ZeroKitIOS"]),
         .library(name: "ZeroKitIOSSwiftUI", targets: ["ZeroKitIOSSwiftUI"]),
         .library(name: "ZeroKitRecipes", targets: ["ZeroKitRecipes"]),
@@ -37,8 +38,18 @@ let package = Package(
             ]
         ),
         .target(
-            name: "ZeroKitMac",
+            name: "ZeroKitMacSurface",
             dependencies: ["ZeroKitCore"],
+            path: "Sources/ZeroKitMacSurface",
+            linkerSettings: [
+                .linkedFramework("AppKit", .when(platforms: [.macOS])),
+                .linkedFramework("Metal"),
+                .linkedFramework("QuartzCore")
+            ]
+        ),
+        .target(
+            name: "ZeroKitMac",
+            dependencies: ["ZeroKitCore", "ZeroKitMacSurface"],
             path: "Sources/ZeroKitMac",
             linkerSettings: [
                 .linkedFramework("AppKit", .when(platforms: [.macOS])),
@@ -122,7 +133,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ZeroKitTests",
-            dependencies: ["ZeroKitCore", "ZeroKitMac", "ZeroKitRecipes", "ZeroKitTestKit", "ZeroKitShowcaseKit"],
+            dependencies: ["ZeroKitCore", "ZeroKitMac", "ZeroKitMacSurface", "ZeroKitRecipes", "ZeroKitTestKit", "ZeroKitShowcaseKit"],
             path: "Tests/ZeroKitTests"
         )
     ],
