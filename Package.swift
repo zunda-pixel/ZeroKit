@@ -133,7 +133,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ZeroKitTests",
-            dependencies: ["ZeroKitCore", "ZeroKitMac", "ZeroKitRecipes", "ZeroKitTestKit", "ZeroKitShowcaseKit"],
+            dependencies: ["ZeroKitCore", "ZeroKitMac", "ZeroKitMacSurface", "ZeroKitRecipes", "ZeroKitTestKit", "ZeroKitShowcaseKit"],
             path: "Tests/ZeroKitTests"
         )
     ],

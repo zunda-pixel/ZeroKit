@@ -147,29 +147,41 @@ public final class ZeroKitSurfaceView: NSView {
         metalLayer.drawableSize = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
         metalLayer.presentsWithTransaction = synchronized
         metalLayer.maximumDrawableCount = synchronized ? 3 : 2
-        _ = compositor.wakeFromIdleMemoryReclaim()
-        compositor.atlas.beginFrame()
-        let isLight = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) != .darkAqua
-        let workspace = NSWorkspace.shared
-        renderContext.beginFrame(
-            viewportPt: bounds.size,
-            scale: Float(scale),
-            isLightMode: isLight,
-            time: Float(CACurrentMediaTime() - startTime),
-            isRTL: userInterfaceLayoutDirection == .rightToLeft,
-            isWindowKey: window.isKeyWindow,
-            reduceTransparency: workspace.accessibilityDisplayShouldReduceTransparency,
-            increaseContrast: workspace.accessibilityDisplayShouldIncreaseContrast,
-            reduceMotion: workspace.accessibilityDisplayShouldReduceMotion
-        )
-        delegate.buildScene(ctx: renderContext, viewportPt: bounds.size, scale: Float(scale), isLightMode: isLight)
-        var scene = renderContext.finishScene()
+        var scene = makeScene(for: delegate, scale: Float(scale))
         defer { scene.releaseGeometryStorage() }
         guard let drawable = metalLayer.nextDrawable() else { return false }
         let metrics = compositor.encode(scene: scene, drawable: drawable, presentsWithTransaction: synchronized)
         guard metrics.wasSubmitted else { return false }
         lastScene = scene
         return true
+    }
+
+    private func makeScene(for delegate: ZeroKitSurfaceDelegate, scale: Float) -> RenderScene {
+        _ = compositor.wakeFromIdleMemoryReclaim()
+        compositor.atlas.beginFrame()
+        let isLight = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) != .darkAqua
+        let workspace = NSWorkspace.shared
+        renderContext.beginFrame(
+            viewportPt: bounds.size,
+            scale: scale,
+            isLightMode: isLight,
+            time: Float(CACurrentMediaTime() - startTime),
+            isRTL: userInterfaceLayoutDirection == .rightToLeft,
+            isWindowKey: window?.isKeyWindow ?? true,
+            reduceTransparency: workspace.accessibilityDisplayShouldReduceTransparency,
+            increaseContrast: workspace.accessibilityDisplayShouldIncreaseContrast,
+            reduceMotion: workspace.accessibilityDisplayShouldReduceMotion
+        )
+        delegate.buildScene(ctx: renderContext, viewportPt: bounds.size, scale: scale, isLightMode: isLight)
+        return renderContext.finishScene()
+    }
+
+    /// Renders the current scene offscreen, for snapshots and drag or menu previews. Works without a window.
+    public func captureImage(scale: CGFloat? = nil) throws -> CGImage? {
+        guard let delegate, bounds.width > 1, bounds.height > 1 else { return nil }
+        var scene = makeScene(for: delegate, scale: Float(scale ?? window?.backingScaleFactor ?? 2))
+        defer { scene.releaseGeometryStorage() }
+        return try compositor.encodeOffscreen(scene: scene).image
     }
 
     // MARK: - VoiceOver
