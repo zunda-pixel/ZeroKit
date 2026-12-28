@@ -459,7 +459,6 @@ public final class ZeroKitIOSCanvasView: UIView, UIGestureRecognizerDelegate, UI
         isOpaque = true
         isMultipleTouchEnabled = true
         backgroundColor = .clear
-        isAccessibilityElement = false
 
         metalLayer.device = dev
         applyColorFormatConfiguration()
@@ -1019,6 +1018,13 @@ public final class ZeroKitIOSCanvasView: UIView, UIGestureRecognizerDelegate, UI
             requestRender(immediateWake: true)
         }
         return handled
+    }
+
+    /// UIKit reports every `UITextInput` view as one text element even after `isAccessibilityElement = false`,
+    /// which hides the projected `accessibilityElements` from VoiceOver, so the getter must always answer `false`.
+    public override var isAccessibilityElement: Bool {
+        get { false }
+        set {}
     }
 
     public override var accessibilityElements: [Any]? {
