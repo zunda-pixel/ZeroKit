@@ -306,6 +306,7 @@ public final class GlyphAtlas {
     private var fontCache: [FontKey: CTFont] = [:]
     private var descriptorFontCache: [DescriptorFontKey: CTFont] = [:]
     private var descriptorLineCache: [DescriptorLineKey: ShapedLine] = [:]
+    private var descriptorLineCachePrev: [DescriptorLineKey: ShapedLine] = [:]
     private var fontIDByIdentity: [FontIdentityKey: UInt32] = [:]
     private var fontMetaByObjectID: [ObjectIdentifier: FontMeta] = [:]
     private var nextFontID: UInt32 = 1
@@ -483,6 +484,7 @@ public final class GlyphAtlas {
         fontCache.removeAll(keepingCapacity: true)
         descriptorFontCache.removeAll(keepingCapacity: true)
         descriptorLineCache.removeAll(keepingCapacity: true)
+        descriptorLineCachePrev.removeAll(keepingCapacity: true)
         shapedLineCache.removeAll(keepingCapacity: true)
         shapedLineCachePrev.removeAll(keepingCapacity: true)
         fullWidthCache.removeAll(keepingCapacity: true)
@@ -509,6 +511,7 @@ public final class GlyphAtlas {
         shapedLineCache.removeAll(keepingCapacity: true)
         shapedLineCachePrev.removeAll(keepingCapacity: true)
         descriptorLineCache.removeAll(keepingCapacity: true)
+        descriptorLineCachePrev.removeAll(keepingCapacity: true)
         fontCache.removeAll(keepingCapacity: true)
         descriptorFontCache.removeAll(keepingCapacity: true)
         fontIDByIdentity.removeAll(keepingCapacity: true)
@@ -617,6 +620,10 @@ public final class GlyphAtlas {
         if let cached = descriptorLineCache[key] {
             return cached
         }
+        if let cachedPrev = descriptorLineCachePrev[key] {
+            descriptorLineCache[key] = cachedPrev
+            return cachedPrev
+        }
         let ctFont = font(descriptor: descriptor, sizePt: sizePt)
         var attrs: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): ctFont]
         if normalizedTrack != 0 {
@@ -635,7 +642,9 @@ public final class GlyphAtlas {
         let attrStr = NSAttributedString(string: text, attributes: attrs)
         let ctLine = CTLineCreateWithAttributedString(attrStr)
         let shaped = shapeCTLine(ctLine, scale: safeScale, originFractionPx: originSixteenths.map { Float($0) / 16 })
-        if descriptorLineCache.count >= 800 {
+        if descriptorLineCache.count >= 1600 {
+            // Keep the previous generation: lines on screen survive while a moving line adds its subpixel variants.
+            descriptorLineCachePrev = descriptorLineCache
             descriptorLineCache.removeAll(keepingCapacity: true)
         }
         descriptorLineCache[key] = shaped
