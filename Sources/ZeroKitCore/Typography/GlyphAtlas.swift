@@ -246,6 +246,7 @@ public final class GlyphAtlas {
         let scaleTenths: Int
         let isRTL: Bool
         let trackingBits: UInt32
+        let originSixteenths: Int?
     }
     private struct FontIdentityKey: Hashable {
         let postScriptName: String
@@ -305,6 +306,7 @@ public final class GlyphAtlas {
     private var fontCache: [FontKey: CTFont] = [:]
     private var descriptorFontCache: [DescriptorFontKey: CTFont] = [:]
     private var descriptorLineCache: [DescriptorLineKey: ShapedLine] = [:]
+    private var descriptorLineCachePrev: [DescriptorLineKey: ShapedLine] = [:]
     private var fontIDByIdentity: [FontIdentityKey: UInt32] = [:]
     private var fontMetaByObjectID: [ObjectIdentifier: FontMeta] = [:]
     private var nextFontID: UInt32 = 1
@@ -482,6 +484,7 @@ public final class GlyphAtlas {
         fontCache.removeAll(keepingCapacity: true)
         descriptorFontCache.removeAll(keepingCapacity: true)
         descriptorLineCache.removeAll(keepingCapacity: true)
+        descriptorLineCachePrev.removeAll(keepingCapacity: true)
         shapedLineCache.removeAll(keepingCapacity: true)
         shapedLineCachePrev.removeAll(keepingCapacity: true)
         fullWidthCache.removeAll(keepingCapacity: true)
@@ -508,6 +511,7 @@ public final class GlyphAtlas {
         shapedLineCache.removeAll(keepingCapacity: true)
         shapedLineCachePrev.removeAll(keepingCapacity: true)
         descriptorLineCache.removeAll(keepingCapacity: true)
+        descriptorLineCachePrev.removeAll(keepingCapacity: true)
         fontCache.removeAll(keepingCapacity: true)
         descriptorFontCache.removeAll(keepingCapacity: true)
         fontIDByIdentity.removeAll(keepingCapacity: true)
@@ -586,11 +590,14 @@ public final class GlyphAtlas {
         sizePt: CGFloat,
         scale: Float,
         isRTL: Bool = false,
-        trackingPt: Float = 0
+        trackingPt: Float = 0,
+        originFractionPx: Float? = nil
     ) -> ShapedLine {
         guard !text.isEmpty else {
             return ShapedLine(glyphs: [], widthPt: 0, ascentPt: 0, descentPt: 0, heightPt: 0)
         }
+        // Sixteenths of a pixel bound the number of cached variants of one line.
+        let originSixteenths = originFractionPx.map { min(15, max(0, Int(floorf($0 * 16 + 0.03)))) }
         syncFontRegistrationGenerationIfNeeded()
         if isMarkedVolatile {
             _ = setIdlePurgeable(false)
@@ -607,10 +614,15 @@ public final class GlyphAtlas {
             sizeTenths: sizeTenths,
             scaleTenths: scaleTenths,
             isRTL: isRTL,
-            trackingBits: normalizedTrack.bitPattern
+            trackingBits: normalizedTrack.bitPattern,
+            originSixteenths: originSixteenths
         )
         if let cached = descriptorLineCache[key] {
             return cached
+        }
+        if let cachedPrev = descriptorLineCachePrev[key] {
+            descriptorLineCache[key] = cachedPrev
+            return cachedPrev
         }
         let ctFont = font(descriptor: descriptor, sizePt: sizePt)
         var attrs: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): ctFont]
@@ -629,8 +641,10 @@ public final class GlyphAtlas {
         attrs[NSAttributedString.Key(kCTParagraphStyleAttributeName as String)] = paraStyle
         let attrStr = NSAttributedString(string: text, attributes: attrs)
         let ctLine = CTLineCreateWithAttributedString(attrStr)
-        let shaped = shapeCTLine(ctLine, scale: safeScale)
-        if descriptorLineCache.count >= 800 {
+        let shaped = shapeCTLine(ctLine, scale: safeScale, originFractionPx: originSixteenths.map { Float($0) / 16 })
+        if descriptorLineCache.count >= 1600 {
+            // Keep the previous generation: lines on screen survive while a moving line adds its subpixel variants.
+            descriptorLineCachePrev = descriptorLineCache
             descriptorLineCache.removeAll(keepingCapacity: true)
         }
         descriptorLineCache[key] = shaped
@@ -638,7 +652,10 @@ public final class GlyphAtlas {
     }
 
     /// Shapes a pre-built CoreText `CTLine` into subpixel-quantized atlas `PositionedGlyph` entries.
-    public func shapeCTLine(_ ctLine: CTLine, scale: Float, scaleTenths: Int? = nil) -> ShapedLine {
+    /// `originFractionPx` is the fraction of a pixel at which the line starts. Pass it to place glyphs where
+    /// CoreGraphics does: the fraction takes part in the subpixel phase of every glyph, and color glyphs round
+    /// the left edge of their picture. Leave it nil when the line starts on a whole pixel.
+    public func shapeCTLine(_ ctLine: CTLine, scale: Float, scaleTenths: Int? = nil, originFractionPx: Float? = nil) -> ShapedLine {
         _ = scaleTenths
         let safeScale = max(1.0, scale.isFinite ? scale : 2.0)
         let resolvedScaleTenths = Int((safeScale * 10).rounded())
@@ -671,8 +688,17 @@ public final class GlyphAtlas {
             for i in 0..<count {
                 let g = glyphsPtr != nil ? glyphsPtr![i] : scratchGlyphs[i]
                 let pos = posPtr != nil ? posPtr![i] : scratchPositions[i]
-                let rawPx = Float(pos.x) * safeScale
-                let basePx = floorf(rawPx + 0.002)
+                let rawPx = Float(pos.x) * safeScale + (originFractionPx ?? 0)
+                let basePx: Float
+                if meta.isColor, originFractionPx != nil {
+                    var glyph = g
+                    var bounds = CGRect.zero
+                    CTFontGetBoundingRectsForGlyphs(runFont, .horizontal, &glyph, &bounds, 1)
+                    let leftPx = Float(bounds.minX) * safeScale
+                    basePx = floorf(rawPx + leftPx + 0.5) - floorf(leftPx + 0.5)
+                } else {
+                    basePx = floorf(rawPx + 0.002)
+                }
                 let frac = max(0, rawPx - basePx)
                 let phase = UInt8(min(Int(phaseSteps) - 1, max(0, Int(floorf(frac * phaseSteps))))) &* phaseStepScale
                 if let entry = rasterizeGlyphIfNeeded(glyph: g, ctFont: runFont, meta: meta, scale: safeScale, scaleTenths: resolvedScaleTenths, subpixelPhase: phase) {

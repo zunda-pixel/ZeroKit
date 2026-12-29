@@ -2728,6 +2728,9 @@ public final class RenderContext {
 
     /// Draws a single line using an arbitrary `ZeroKitFontDescriptor` (custom `.ttf`/`.otf` family,
     /// real SF Mono / New York / SF Pro Rounded, tabular numerals, or variable-font axes).
+    ///
+    /// The line starts on a whole pixel by default. Set `keepsSubpixelOrigin` to keep the fraction of `xPt`, so that
+    /// pieces of one line drawn separately keep the spacing CoreGraphics gives them.
     @discardableResult
     public func drawText(
         _ text: String,
@@ -2742,29 +2745,34 @@ public final class RenderContext {
         clipPt: CGRect? = nil,
         layer: RenderLayer? = nil,
         vibrancy: GlyphVibrancy = .none,
-        applyTextScale: Bool = false
+        applyTextScale: Bool = false,
+        keepsSubpixelOrigin: Bool = false
     ) -> Float {
         let effOpacity = opacity * activeOpacity
         guard !text.isEmpty, effOpacity > 0.002 else { return 0 }
         let effSizePt = effectiveFontSizePt(sizePt, applyTextScale: applyTextScale)
         let effectiveRTL = isRTL ?? self.isRTL
+        let oxPt = Float(subCanvasOffsetPt.x)
+        let oyPt = Float(subCanvasOffsetPt.y)
+        let snapPixels = (activeCardTransform == nil)
+        let exactXPx = (xPt + oxPt) * scale
+        let wholeXPx = floorf(exactXPx + 0.002)
+        let keepsFraction = keepsSubpixelOrigin && snapPixels
         let shaped = atlas.shapeLine(
             text: text,
             descriptor: descriptor,
             sizePt: effSizePt,
             scale: scale,
             isRTL: effectiveRTL,
-            trackingPt: trackingPt
+            trackingPt: trackingPt,
+            originFractionPx: keepsFraction ? max(0, exactXPx - wholeXPx) : nil
         )
         let clipPx = toClipPx(clipPt)
         let styled = activeStyleTransform?.transformGlyph(color: color, vibrancy: vibrancy, isLightMode: isLightMode, sizePt: effSizePt)
             ?? (color: color, vibrancy: vibrancy, glyphHint: -Float(effSizePt))
         let finalColor = SIMD4<Float>(styled.color.x, styled.color.y, styled.color.z, styled.color.w * effOpacity)
-        let oxPt = Float(subCanvasOffsetPt.x)
-        let oyPt = Float(subCanvasOffsetPt.y)
-        let snapPixels = (activeCardTransform == nil)
         let baselineYPx = snapPixels ? floorf((yPt + oyPt + shaped.ascentPt) * scale + 0.502) : ((yPt + oyPt + shaped.ascentPt) * scale)
-        let originXPx = snapPixels ? floorf((xPt + oxPt) * scale + 0.502) : ((xPt + oxPt) * scale)
+        let originXPx = keepsFraction ? wholeXPx : snapPixels ? floorf(exactXPx + 0.502) : exactXPx
         let effVib = styled.vibrancy
         let vMode = Float(effVib.rawValue)
         let ct0 = activeCardTransform.map { SIMD4<Float>($0.centerPx.x, $0.centerPx.y, $0.tiltX, $0.tiltY) } ?? .zero
