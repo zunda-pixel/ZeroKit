@@ -21,6 +21,27 @@ public enum FontDesign: Int, Hashable, Sendable, CaseIterable {
     case rounded = 3        // SF Pro Rounded
 }
 
+/// An immutable `CTFont` compared by value, so it can key the shaping caches.
+public struct ResolvedFont: Hashable, @unchecked Sendable {
+    private let font: CTFont
+
+    init(_ font: CTFont) {
+        self.font = font
+    }
+
+    func sized(_ sizePt: CGFloat) -> CTFont {
+        CTFontGetSize(font) == sizePt ? font : CTFontCreateCopyWithAttributes(font, sizePt, nil, nil)
+    }
+
+    public static func == (lhs: ResolvedFont, rhs: ResolvedFont) -> Bool {
+        lhs.font === rhs.font || CFEqual(lhs.font, rhs.font)
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(CFHash(font))
+    }
+}
+
 /// First-class font descriptor supporting Apple system designs (SF Pro, real SF Mono, real New York,
 /// SF Pro Rounded), custom bundled `.ttf`/`.otf` font families, variable-font axes, italic/oblique,
 /// and OpenType typographic features (`tnum` tabular figures, ligatures).
@@ -33,6 +54,8 @@ public struct FontDescriptor: Hashable, Sendable {
     public var enableLigatures: Bool
     /// Optional OpenType variable-font axis overrides keyed by 4-char tag (e.g. `0x77676874` = `'wght'`).
     public var variationAxes: [UInt32: Float]
+    /// A font the caller already resolved. It wins over every other property.
+    public private(set) var resolvedFont: ResolvedFont?
 
     public init(
         familyName: String? = nil,
@@ -105,6 +128,15 @@ public struct FontDescriptor: Hashable, Sendable {
         )
     }
 
+    /// Draws with exactly this font. Use it for text another layout engine already shaped: the fonts the system
+    /// substitutes for a script (PingFang UI, Hiragino Kaku Gothic Interface) cannot be looked up by name on iOS,
+    /// and shaping a fragment with the system font again may substitute a different one.
+    public static func resolved(_ font: CTFont) -> ZeroKitFontDescriptor {
+        var descriptor = ZeroKitFontDescriptor()
+        descriptor.resolvedFont = ResolvedFont(font)
+        return descriptor
+    }
+
     /// Four-character OpenType variation axis tag helper (e.g. `ZeroKitFontDescriptor.axisTag("wght")`).
     public static func axisTag(_ fourCC: String) -> UInt32 {
         let bytes = Array(fourCC.utf8.prefix(4))
@@ -116,6 +148,7 @@ public struct FontDescriptor: Hashable, Sendable {
     /// (SF Pro, SF Mono, New York, SF Pro Rounded), weights, italics, tabular digits, and variable axes.
     public func makeCTFont(sizePt: CGFloat) -> CTFont {
         let clampedSize = max(6.0, min(512.0, sizePt.isFinite ? sizePt : 13.0))
+        if let resolvedFont { return resolvedFont.sized(clampedSize) }
         var font: CTFont
 
         if let customFamily = familyName, !customFamily.isEmpty {
