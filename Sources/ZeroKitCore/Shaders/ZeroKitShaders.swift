@@ -816,7 +816,7 @@ inline float4 evaluateMode0SolidUI(UIVertexOut in) {
     float alpha = fill.a;
 
     if (borderW > 0.05 && in.borderColor.a > 0.001) {
-        float borderMask = 1.0 - smoothstep(0.0, aa, abs(d + borderW * 0.5) - borderW * 0.5);
+        float borderMask = smoothstep(-borderW - aa * 0.55, -borderW + aa * 0.55, d);
         float bA = borderMask * in.borderColor.a;
         float outA = bA + alpha * (1.0 - bA);
         rgb = (outA > 1e-5) ? (in.borderColor.rgb * bA + rgb * alpha * (1.0 - bA)) / outA : float3(0.0);
